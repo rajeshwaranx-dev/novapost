@@ -1,0 +1,16 @@
+"""
+state.py — In-memory state shared by all modules. Import it, never redefine it.
+
+Handlers run one update at a time (PTB default), so plain dict changes between
+`await`s are safe. Do NOT enable concurrent_updates without adding locks.
+"""
+import datetime
+
+settings: dict = {}            # loaded from MongoDB on startup (see db.py)
+posts:    dict[str, dict] = {} # post key -> post data  (mirror of the `posts` collection)
+pending:  dict[tuple, dict] = {}  # (log_channel_id, msg_id) -> parsed log message
+paused:   bool = False
+stats: dict = {
+    "total":      0,   # posts created this session
+    "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+}

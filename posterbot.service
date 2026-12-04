@@ -1,0 +1,14 @@
+[Unit]
+Description=AskMovies Poster Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/root/posterbot
+EnvironmentFile=/root/posterbot/.env
+ExecStart=/root/posterbot/venv/bin/python poster_bot.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
