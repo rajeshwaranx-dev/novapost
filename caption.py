@@ -220,3 +220,4 @@ async def build_caption(data: dict) -> str:
         "header":        fill(s.get("header_text") or DEFAULT_HEADER),
         "note":          s.get("note_text") or DEFAULT_NOTE,
     })
+            
