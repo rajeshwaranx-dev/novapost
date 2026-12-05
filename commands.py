@@ -70,7 +70,7 @@ async def commands_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/set key value — caption, header, join, note, filestore, worker,\n"
         "   trinity_url, trinity_db, batchmode, dbchannel\n"
         "/unset key — Reset one to default\n"
-        "/toggle poster|rating|pin on|off\n"
+        "/toggle poster|rating|pin|autostore|announce on|off\n"
         "/qemoji 1080p 🔥 — Quality emoji (omit emoji to remove)\n"
         "/duplicate on|off|1day|7day|1month|1year\n\n"
         "<b>📂 Channels</b>\n"
@@ -147,7 +147,8 @@ FIELDS = {
     "donate_link":  ("link_donate",   _url,  "Donation link"),
     "timezone":     ("timezone",      _tz,   "e.g. Asia/Kolkata (used for the greeting)"),
 }
-TOGGLES = {"poster": "poster_enabled", "rating": "rating_enabled", "pin": "pin_posts"}
+TOGGLES = {"poster": "poster_enabled", "rating": "rating_enabled", "pin": "pin_posts",
+           "autostore": "auto_store", "announce": "announce_id"}
 
 
 @admin_only
@@ -184,7 +185,7 @@ async def unset_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def toggle_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     args = [a.lower() for a in context.args]
     if len(args) < 2 or args[0] not in TOGGLES or args[1] not in ("on", "off"):
-        await _reply(update, "Usage: /toggle poster|rating|pin on|off")
+        await _reply(update, "Usage: /toggle poster|rating|pin|autostore|announce on|off")
         return
     state.settings[TOGGLES[args[0]]] = args[1] == "on"
     await db.save_settings()
@@ -428,3 +429,4 @@ async def editposter_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
         except Exception as exc:
             log.error("Poster update failed key=%r: %s", post["key"], exc)
     await _reply(update, f"✅ Poster updated on {updated}/{len(hits)} post(s).")
+        
