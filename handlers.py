@@ -281,4 +281,4 @@ async def handle_edited_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     for post in _plan(pub, meta, entry, poster, rating):
         await _sync(context.bot, post)
-          
+                           
