@@ -15,7 +15,9 @@ Files:
   caption.py     caption builder, send_post, retry
   handlers.py    channel post handlers (core logic)
   commands.py    all commands
-  panel.py       inline-button settings panel (/settings)
+  panel.py       control panel (/bsettings): settings, health, test post, posts, dashboard
+  start.py       premium /start home screen
+  health.py      health check
 """
 import datetime
 
@@ -26,6 +28,7 @@ from telegram.ext import ApplicationBuilder, CallbackQueryHandler, CommandHandle
 import commands as c
 import db
 import panel
+import start
 import state
 from config import ADMIN_IDS, BOT_TOKEN, log
 from handlers import handle_channel_post, handle_edited_post, notify_admins
@@ -72,7 +75,8 @@ if __name__ == "__main__":
     app = ApplicationBuilder().token(BOT_TOKEN).post_init(on_startup).build()
 
     cmds = {
-        "start": c.start_command, "commands": c.commands_command,
+        "start": start.start_command, "commands": c.commands_command,
+        "bsettings": panel.settings_command, "bsetting": panel.settings_command,
         "settings": panel.settings_command, "cancel": panel.cancel_command,
         "set": c.set_command, "unset": c.unset_command,
         "toggle": c.toggle_command, "qemoji": c.qemoji_command, "duplicate": c.duplicate_command,
@@ -93,6 +97,7 @@ if __name__ == "__main__":
 
     # Settings panel: button presses + typed values from admins
     app.add_handler(CallbackQueryHandler(panel.on_callback, pattern=r"^p:"))
+    app.add_handler(CallbackQueryHandler(start.on_callback, pattern=r"^h:"))
     app.add_handler(MessageHandler(
         filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, panel.on_text))
 
@@ -115,3 +120,4 @@ if __name__ == "__main__":
             f"⚠️ <b>Poster Bot Offline</b>\n\n🕐 {_now()} UTC\n❗ {reason}\n"
             f"📊 New posts this session: {state.stats['total']}"
         )
+      
