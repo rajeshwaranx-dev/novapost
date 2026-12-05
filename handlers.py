@@ -3,8 +3,11 @@ handlers.py — Channel post handlers (the core of the bot).
 
 Flow
 ════
-1. A file appears in a LOG channel         → handle_channel_post parses it, keeps it in state.pending
-2. The filestore bot adds a button (edit)  → handle_edited_post runs:
+1. A file appears in a LOG channel         → handle_channel_post parses it. If the file link is
+                                              already there (caption link or button) it posts now,
+                                              otherwise it waits in state.pending
+2. The filestore bot adds the link (edit)  → handle_edited_post runs. The link can be an inline
+                                              "Get File" button OR a link written in the caption:
       a. find the paired PUBLIC channel
       b. fetch TMDB poster / rating
       c. _plan()  decides which posts change (pure in-memory, no I/O)
@@ -38,9 +41,10 @@ from caption import CAPTION_LIMIT, build_caption, send_post, tg_retry, visible_l
 from config import ADMIN_IDS, log
 from duplicate import is_blocked
 from parser import (
-    parse_log_message, extract_button_entry, already_stored, post_key, norm,
+    parse_log_message, extract_file_entry, already_stored, post_key, norm,
 )
 from tmdb import fetch_tmdb
+import store
 
 HTML  = ParseMode.HTML
 STALE = ("message to edit not found", "message_id_invalid", "message can't be edited")
@@ -234,24 +238,81 @@ async def _sync(bot, post: dict):
 # ══════════════════════════════════════════════════════════════
 #  Handlers
 # ══════════════════════════════════════════════════════════════
+async def _process(bot, pub: str, meta: dict, entry: dict) -> None:
+    """TMDB lookup, then create / update the posts for this file."""
+    s = state.settings
+    poster = rating = None
+    if s.get("poster_enabled", True) or s.get("rating_enabled", True):
+        poster, rating = await fetch_tmdb(meta["title"], meta.get("year"), meta["languages"])
+    if not s.get("poster_enabled", True):
+        poster = None
+    if not s.get("rating_enabled", True):
+        rating = None
+    for post in _plan(pub, meta, entry, poster, rating):
+        await _sync(bot, post)
+
+
+def _file_entry(msg, text: str, meta: dict) -> dict | None:
+    """File link from an inline button OR from a link written in the text / caption."""
+    entities = list(msg.entities or ()) + list(msg.caption_entities or ())
+    return extract_file_entry(text, msg.reply_markup, entities, meta)
+
+
 async def handle_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """First arrival in a log channel (no button yet) — remember the parsed message."""
+    """
+    A message arrived in a log channel.
+      • link already in it (caption/text or button) → post right away
+      • no link yet                                  → remember it; the filestore bot
+                                                       will edit the link in
+    """
     msg = update.channel_post
-    if not msg or msg.reply_markup:
+    if not msg:
         return
     channel_id = str(msg.chat.id)
-    if not pub_for(channel_id):
+    pub = pub_for(channel_id)
+    if not pub:
         return
-    meta = parse_log_message((msg.text or msg.caption or "").strip())
+
+    text = (msg.text or msg.caption or "").strip()
+    if text.startswith(store.ANNOUNCE_PREFIX):          # our own "stored" announcement
+        return
+    auto = bool(state.settings.get("auto_store")) and store.file_info(msg)[0] is not None
+    if auto:
+        text = store.log_text(msg)                      # real file name + caption
+    meta = parse_log_message(text)
     if not meta:
         return
+
+    entry = _file_entry(msg, text, meta)                # a link/button already there wins
+    stored = None
+    if not entry and auto:
+        if state.paused:
+            return
+        try:
+            entry, db_msg_id, is_new = await store.entry_for(context.bot, msg, meta)
+            stored = (db_msg_id, is_new)
+        except Exception as exc:
+            log.error("Auto-store failed for %r: %s", meta["title"], exc)
+            await notify_admins(
+                context.bot,
+                f"❌ <b>Auto-store failed</b>\n🎬 {meta['title']}\n📥 <code>{channel_id}</code>\n"
+                f"⚠️ <i>{str(exc)[:200]}</i>\n\nCheck /bsettings → 🩺 Health Check.")
+            return
+
+    if entry:
+        if not state.paused:
+            await _process(context.bot, pub, meta, entry)
+            if stored and stored[1] and state.settings.get("announce_id", True):
+                await store.announce(context.bot, msg, stored[0])
+        return
+
     if len(state.pending) >= 500:                       # keep memory bounded
         state.pending.pop(next(iter(state.pending)))
     state.pending[(channel_id, msg.message_id)] = meta
 
 
 async def handle_edited_post(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """The filestore bot added its button — build / update the public post."""
+    """The filestore bot edited a log message (added a button or a link) — build / update the post."""
     msg = update.edited_channel_post
     if not msg or state.paused:
         return
@@ -266,19 +327,8 @@ async def handle_edited_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if not meta:
         return
 
-    entry = extract_button_entry(text, msg.reply_markup, meta)
+    entry = _file_entry(msg, text, meta)
     if not entry:
         return
-
-    s = state.settings
-    poster = rating = None
-    if s.get("poster_enabled", True) or s.get("rating_enabled", True):
-        poster, rating = await fetch_tmdb(meta["title"], meta.get("year"), meta["languages"])
-    if not s.get("poster_enabled", True):
-        poster = None
-    if not s.get("rating_enabled", True):
-        rating = None
-
-    for post in _plan(pub, meta, entry, poster, rating):
-        await _sync(context.bot, post)
-                           
+    await _process(context.bot, pub, meta, entry)
+      
