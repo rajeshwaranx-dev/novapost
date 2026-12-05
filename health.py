@@ -78,6 +78,14 @@ async def run_checks(bot) -> str:
             add(*await _channel(bot, me.id, f"Pair {i} log", p["log"], []))
             add(*await _channel(bot, me.id, f"Pair {i} public", p["pub"], pub_need))
 
+    # Auto-store: the bot must be able to post in the DB channel
+    if s.get("auto_store"):
+        if not s.get("db_channel_id"):
+            add(False, "⚠️ Auto-store is ON but the DB channel is not set")
+        elif me:
+            add(*await _channel(bot, me.id, "DB channel", str(-abs(int(s["db_channel_id"]))),
+                                [("can_post_messages", "post")]))
+
     # Trinity (batch links)
     if s.get("batch_mode") == "batchkey":
         if not s.get("trinity_mongo_url"):
