@@ -5,6 +5,7 @@ Checks: bot token · MongoDB · TMDB key · filestore bot · every channel pair
 (bot is admin + has the rights it needs) · Trinity DB (batchkey mode).
 """
 import asyncio
+import datetime
 import html
 
 import db
@@ -97,6 +98,20 @@ async def run_checks(bot) -> str:
                 add(True, "✅ Trinity DB — connected")
             except Exception as exc:
                 add(False, f"❌ Trinity DB — {html.escape(str(exc)[:60])}")
+
+    seen = state.stats.get("seen", 0)
+    if seen:
+        try:
+            age = (datetime.datetime.now(datetime.timezone.utc)
+                   - datetime.datetime.fromisoformat(state.stats["last_seen"])).total_seconds()
+            ago = f"{int(age // 60)} min ago" if age >= 60 else "just now"
+        except Exception:
+            ago = "?"
+        lines.append(f"ℹ️ Channel messages seen since start: {seen} · turned into posts: "
+                     f"{state.stats.get('processed', 0)} · last {ago}")
+    else:
+        lines.append("ℹ️ No channel messages received since start — upload a file to a log channel. "
+                     "If it stays at 0, the bot isn't receiving that channel (it must be an admin there).")
 
     verdict = "All checks passed ✅" if not problems else f"{problems} issue(s) found ⚠️"
     return "🩺 <b>Health Check</b>\n\n" + "\n".join(lines) + f"\n\n<b>{verdict}</b>"
