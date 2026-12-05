@@ -18,6 +18,7 @@ Files:
   panel.py       control panel (/bsettings): settings, health, test post, posts, dashboard
   start.py       premium /start home screen
   health.py      health check
+  store.py       auto-store: copy files to the DB channel and build filestore links
 """
 import datetime
 
@@ -53,6 +54,7 @@ def _sync_notify(text: str):
 async def on_startup(app):
     await db.load_settings()
     await db.load_posts()
+    await db.load_stored()
     pairs = state.settings["pairs"]
     log.info("✅ Bot started. Pairs: %d, Posts: %d", len(pairs), len(state.posts))
     await notify_admins(
