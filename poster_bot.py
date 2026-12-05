@@ -113,7 +113,11 @@ if __name__ == "__main__":
     log.info("🤖 Poster Bot starting (polling)")
     reason = "Stopped (systemctl stop/restart or Ctrl+C)"
     try:
-        app.run_polling(drop_pending_updates=True)
+        app.run_polling(
+            drop_pending_updates=True,
+            allowed_updates=["message", "edited_message", "channel_post",
+                             "edited_channel_post", "callback_query"],
+        )
     except Exception as exc:
         reason = f"Crashed: {type(exc).__name__}: {str(exc)[:200]}"
         raise
