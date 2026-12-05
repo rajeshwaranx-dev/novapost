@@ -40,6 +40,9 @@ DEFAULT_SETTINGS: dict = {
     "link_source":      "",
     "link_donate":      "",
     "timezone":         "Asia/Kolkata",
+    # auto-store (copy files to the DB channel and build the filestore link)
+    "auto_store":       False,
+    "announce_id":      True,
 }
 
 _client = None
@@ -86,4 +89,16 @@ async def ping() -> tuple[bool, str]:
         return True, "connected"
     except Exception as exc:
         return False, str(exc)[:80] or type(exc).__name__
-      
+
+
+# ── Auto-store: file_unique_id -> DB channel message id ───────
+async def load_stored():
+    state.stored.clear()
+    async for doc in _db().files.find({}):
+        state.stored[doc["_id"]] = {k: v for k, v in doc.items() if k != "_id"}
+    log.info("📥 Loaded %d stored file ids", len(state.stored))
+
+
+async def save_stored(unique_id: str, doc: dict):
+    await _db().files.update_one({"_id": unique_id}, {"$set": doc}, upsert=True)
+  
