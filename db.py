@@ -4,6 +4,7 @@ db.py — MongoDB persistence. Two collections only:
   settings — one document {_id: "main", ...}  (all bot settings)
   posts    — one document per post {_id: key, data: {...}}
 """
+import asyncio
 import copy
 
 import motor.motor_asyncio as motor
@@ -29,6 +30,16 @@ DEFAULT_SETTINGS: dict = {
     "trinity_mongo_url": "",
     "trinity_db_name":  "Leechx",
     "db_channel_id":    0,
+    # /start home screen
+    "bot_name":         "Auto Poster Bot",
+    "welcome_text":     None,
+    "help_text":        None,
+    "link_channel":     "",
+    "link_group":       "",
+    "link_author":      "",
+    "link_source":      "",
+    "link_donate":      "",
+    "timezone":         "Asia/Kolkata",
 }
 
 _client = None
@@ -67,3 +78,12 @@ async def load_posts():
 
 async def save_post(key: str, data: dict):
     await _db().posts.update_one({"_id": key}, {"$set": {"data": data}}, upsert=True)
+
+
+async def ping() -> tuple[bool, str]:
+    try:
+        await asyncio.wait_for(_db().command("ping"), 8)
+        return True, "connected"
+    except Exception as exc:
+        return False, str(exc)[:80] or type(exc).__name__
+      
