@@ -13,5 +13,8 @@ pending:  dict[tuple, dict] = {}  # (log_channel_id, msg_id) -> parsed log messa
 paused:   bool = False
 stats: dict = {
     "total":      0,   # posts created this session
+    "seen":       0,   # channel messages received since start
+    "processed":  0,   # files turned into posts
+    "last_seen":  None,  # ISO time of the last channel message
     "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
 }
