@@ -7,6 +7,7 @@ Add a new setting by adding a row to FIELDS or TOGGLES — no new command needed
 import functools
 import html
 import re
+from zoneinfo import ZoneInfo
 
 from telegram import InputMediaPhoto, Update
 from telegram.constants import ParseMode
@@ -60,16 +61,12 @@ async def _resolve(update: Update, query: str) -> list[dict] | None:
 
 
 # ── general ───────────────────────────────────────────────────
-async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("👋 Hi! I'm the AskMovies Poster Bot.")
-
-
 @admin_only
 async def commands_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await _reply(update, (
         "📋 <b>Commands</b>\n\n"
         "<b>⚙️ Settings</b>\n"
-        "/settings — Open the settings panel\n"
+        "/bsettings — Open the control panel (also /settings)\n"
         "/set key value — caption, header, join, note, filestore, worker,\n"
         "   trinity_url, trinity_db, batchmode, dbchannel\n"
         "/unset key — Reset one to default\n"
@@ -108,6 +105,25 @@ def _text(v: str) -> str:
     return v.replace("\\n", "\n")
 
 
+def _url(v: str) -> str:
+    v = v.strip()
+    if v.startswith("@"):
+        v = "https://t.me/" + v[1:]
+    elif v.startswith("t.me/"):
+        v = "https://" + v
+    if not re.fullmatch(r"https?://\S+", v):
+        raise ValueError
+    return v
+
+
+def _tz(v: str) -> str:
+    try:
+        ZoneInfo(v.strip())
+    except Exception:
+        raise ValueError from None
+    return v.strip()
+
+
 # key -> (settings field, parser, help)
 FIELDS = {
     "caption":     ("caption",           _text, "Template: {header} {title} {year} {season} {quality} {audio} {rating} {files} {batch} {note} {join}"),
@@ -120,6 +136,16 @@ FIELDS = {
     "trinity_db":  ("trinity_db_name",   str, "Trinity DB name"),
     "batchmode":   ("batch_mode",        _batchmode, "batchkey | range"),
     "dbchannel":   ("db_channel_id",     int, "DB channel id (range mode)"),
+    # /start home screen
+    "botname":      ("bot_name",      str,   "Name shown on /start"),
+    "welcome":      ("welcome_text",  _text, "Welcome text (HTML). Use {name} {greeting} {bot_name}, \\n for new line"),
+    "help":         ("help_text",     _text, "Help screen text (HTML)"),
+    "channel_link": ("link_channel",  _url,  "Channel link: https://t.me/... or @name"),
+    "group_link":   ("link_group",    _url,  "Group link: https://t.me/... or @name"),
+    "author_link":  ("link_author",   _url,  "Author link"),
+    "source_link":  ("link_source",   _url,  "Source code link"),
+    "donate_link":  ("link_donate",   _url,  "Donation link"),
+    "timezone":     ("timezone",      _tz,   "e.g. Asia/Kolkata (used for the greeting)"),
 }
 TOGGLES = {"poster": "poster_enabled", "rating": "rating_enabled", "pin": "pin_posts"}
 
@@ -265,6 +291,45 @@ async def stats_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 # ── posts ─────────────────────────────────────────────────────
+SAMPLE_POST = {
+    "title": "Sample Movie", "year": "2025", "quality_label": "WEB-DL",
+    "languages": ["Tamil", "Telugu"], "is_series": False,
+    "filename": "Sample.Movie.2025.WEB-DL.1080p.mkv", "tmdb_rating": "⭐ 8.5/10",
+    "files": [{"link": "https://t.me/bot?start=fs_sample", "quality": "1080p",
+               "display_name": "Sample.Movie.2025.WEB-DL.1080p.mkv", "ep": None,
+               "file_id": "fs_sample"}],
+}
+
+
+async def do_repost(bot, post: dict) -> bool:
+    """Send the post again and remember the new message id."""
+    try:
+        msg = await send_post(bot, post["channel"], post.get("poster"), await build_caption(post))
+        post["message_id"], post["has_photo"] = msg.message_id, bool(msg.photo)
+        await db.save_post(post["key"], post)
+        return True
+    except Exception as exc:
+        log.error("Repost failed key=%r: %s", post["key"], exc)
+        return False
+
+
+async def do_delete(bot, post: dict) -> bool:
+    """
+    Delete the Telegram message and mark the post deleted (a small record stays so
+    duplicate mode works). Returns False if the message itself couldn't be deleted.
+    """
+    ok = True
+    if post.get("message_id"):
+        try:
+            await bot.delete_message(chat_id=post["channel"], message_id=post["message_id"])
+        except Exception as exc:
+            ok = False
+            log.warning("Delete failed key=%r: %s", post["key"], exc)
+    post.update(deleted=True, files=[], message_id=None, has_photo=False)
+    await db.save_post(post["key"], post)
+    return ok
+
+
 @admin_only
 async def recentposts_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     recent = sorted(_live_posts(), key=lambda p: p.get("posted_at", ""), reverse=True)[:5]
@@ -282,15 +347,7 @@ async def recentposts_command(update: Update, context: ContextTypes.DEFAULT_TYPE
 
 @admin_only
 async def preview_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    sample = {
-        "title": "Sample Movie", "year": "2025", "quality_label": "WEB-DL",
-        "languages": ["Tamil", "Telugu"], "is_series": False,
-        "filename": "Sample.Movie.2025.WEB-DL.1080p.mkv", "tmdb_rating": "⭐ 8.5/10",
-        "files": [{"link": "https://t.me/bot?start=fs_sample", "quality": "1080p",
-                   "display_name": "Sample.Movie.2025.WEB-DL.1080p.mkv", "ep": None,
-                   "file_id": "fs_sample"}],
-    }
-    await _reply(update, "<b>Caption preview</b>\n\n" + await build_caption(sample))
+    await _reply(update, "<b>Caption preview</b>\n\n" + await build_caption(SAMPLE_POST))
 
 
 @admin_only
@@ -303,14 +360,7 @@ async def repost_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     done = 0
     for post in hits:
-        try:
-            msg = await send_post(context.bot, post["channel"], post.get("poster"),
-                                  await build_caption(post))
-            post["message_id"], post["has_photo"] = msg.message_id, bool(msg.photo)
-            await db.save_post(post["key"], post)
-            done += 1
-        except Exception as exc:
-            log.error("Repost failed key=%r: %s", post["key"], exc)
+        done += await do_repost(context.bot, post)
     await _reply(update, f"✅ Reposted <b>{html.escape(hits[0]['title'])}</b>: {done}/{len(hits)} post(s).")
 
 
@@ -324,15 +374,8 @@ async def deletepost_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return
     gone_failed = 0
     for post in hits:
-        if post.get("message_id"):
-            try:
-                await context.bot.delete_message(chat_id=post["channel"], message_id=post["message_id"])
-            except Exception as exc:
-                gone_failed += 1
-                log.warning("Delete failed key=%r: %s", post["key"], exc)
-        # Keep a small record (posted_at) so duplicate mode can work
-        post.update(deleted=True, files=[], message_id=None, has_photo=False)
-        await db.save_post(post["key"], post)
+        if not await do_delete(context.bot, post):
+            gone_failed += 1
     text = f"🗑 <b>{html.escape(hits[0]['title'])}</b>: {len(hits)} post(s) removed."
     if gone_failed:
         text += f"\n⚠️ {gone_failed} message(s) couldn't be deleted on Telegram (maybe already gone)."
