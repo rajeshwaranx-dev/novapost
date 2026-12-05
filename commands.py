@@ -146,6 +146,7 @@ FIELDS = {
     "source_link":  ("link_source",   _url,  "Source code link"),
     "donate_link":  ("link_donate",   _url,  "Donation link"),
     "timezone":     ("timezone",      _tz,   "e.g. Asia/Kolkata (used for the greeting)"),
+    "tmdb":         ("tmdb_api_key",  str,   "TMDB API key (v3) for posters and ratings"),
 }
 TOGGLES = {"poster": "poster_enabled", "rating": "rating_enabled", "pin": "pin_posts",
            "autostore": "auto_store", "announce": "announce_id"}
@@ -429,4 +430,3 @@ async def editposter_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
         except Exception as exc:
             log.error("Poster update failed key=%r: %s", post["key"], exc)
     await _reply(update, f"✅ Poster updated on {updated}/{len(hits)} post(s).")
-        
