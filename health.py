@@ -92,3 +92,4 @@ async def run_checks(bot) -> str:
 
     verdict = "All checks passed ✅" if not problems else f"{problems} issue(s) found ⚠️"
     return "🩺 <b>Health Check</b>\n\n" + "\n".join(lines) + f"\n\n<b>{verdict}</b>"
+    
