@@ -8,6 +8,7 @@ import datetime
 
 settings: dict = {}            # loaded from MongoDB on startup (see db.py)
 posts:    dict[str, dict] = {} # post key -> post data  (mirror of the `posts` collection)
+stored:   dict[str, dict] = {}   # file_unique_id -> {db_msg_id, name, …} (auto-store)
 pending:  dict[tuple, dict] = {}  # (log_channel_id, msg_id) -> parsed log message
 paused:   bool = False
 stats: dict = {
