@@ -34,7 +34,7 @@ def extract_title_year(text: str) -> tuple[str, int | None]:
     else:
         title_raw = SPLIT_PAT.split(text)[0]
 
-    title = re.sub(r"[_\-]+", " ", title_raw)
+    title = re.sub(r"[_\-.]+", " ", title_raw)
     title = re.sub(r"\.(mkv|mp4|avi)$", "", title, flags=re.IGNORECASE)
     title = re.sub(r"\s*S\d{1,2}E?\d*.*$", "", title, flags=re.IGNORECASE)
     title = re.sub(r"\s*EP?\s*\d+.*$", "", title, flags=re.IGNORECASE)
@@ -118,41 +118,77 @@ def file_id_from_url(url: str) -> str:
     return m.group(1) if m else url
 
 
+# A filestore deep link written in the message: https://t.me/SomeBot?start=fs_xxx  (or worker/?start=…)
+START_LINK_RE = re.compile(r"https?://[^\s<>\"']+[?&]start=[^\s<>\"']+", re.IGNORECASE)
+
+
+def _entry_from_url(url: str, label: str, meta: dict) -> dict:
+    """Build a file entry from a link. label = button text ("" when the link is in the text)."""
+    label_ascii = "".join(c for c in label if ord(c) < 128).strip()
+    if not label or GENERIC_RE.match(label_ascii):
+        display = meta.get("filename") or label
+    else:
+        display = label
+
+    resolution = (quality_from_text(display)
+                  or quality_from_text(meta.get("filename", ""))
+                  or meta.get("quality", ""))
+    source = meta.get("quality_label", "")
+
+    if resolution:
+        quality = resolution
+    elif source:
+        quality = source
+    else:
+        quality = "HD"
+
+    entry = {
+        "display_name": display,
+        "quality":      quality,
+        "link":         url,
+        "file_id":      file_id_from_url(url),
+    }
+    ep_m = EP_RE.search(display)
+    entry["ep"] = int(ep_m.group(1) or ep_m.group(2)) if ep_m else None
+    return entry
+
+
+entry_from_url = _entry_from_url
+
+
 def extract_button_entry(text: str, reply_markup, meta: dict) -> dict | None:
+    """File link from an inline URL button (the "Get File" button)."""
     if reply_markup and hasattr(reply_markup, "inline_keyboard"):
         for row in reply_markup.inline_keyboard:
             for btn in row:
                 url      = getattr(btn, "url", None)
                 btn_text = (btn.text or "").strip()
                 if url and url.startswith("http") and btn_text:
-                    label_ascii = "".join(c for c in btn_text if ord(c) < 128).strip()
-                    display     = meta.get("filename") or btn_text if GENERIC_RE.match(label_ascii) else btn_text
-
-                    resolution = (quality_from_text(display)
-                                  or quality_from_text(meta.get("filename", ""))
-                                  or meta.get("quality", ""))
-                    source = meta.get("quality_label", "")
-
-                    if resolution and source and source.upper() not in ("HD",):
-                        quality = f"{resolution}"
-                    elif resolution:
-                        quality = resolution
-                    elif source:
-                        quality = source
-                    else:
-                        quality = "HD"
-
-                    fid   = file_id_from_url(url)
-                    entry = {
-                        "display_name": display,
-                        "quality":      quality,
-                        "link":         url,
-                        "file_id":      fid,
-                    }
-                    ep_m        = EP_RE.search(display)
-                    entry["ep"] = int(ep_m.group(1) or ep_m.group(2)) if ep_m else None
-                    return entry
+                    return _entry_from_url(url, btn_text, meta)
     return None
+
+
+def extract_text_link_entry(text: str, entities, meta: dict) -> dict | None:
+    """
+    File link written in the message itself (no button):
+      • a hyperlink  <a href="https://t.me/Bot?start=fs_x">Get File</a>
+      • or a plain URL  https://t.me/Bot?start=fs_x
+    Only links containing ?start= count, so channel links like t.me/Channel are ignored.
+    """
+    for e in entities or ():
+        url = getattr(e, "url", None)
+        if url and START_LINK_RE.fullmatch(url):
+            return _entry_from_url(url, "", meta)
+    m = START_LINK_RE.search(text or "")
+    if m:
+        return _entry_from_url(m.group(0).rstrip(").,;"), "", meta)
+    return None
+
+
+def extract_file_entry(text: str, reply_markup, entities, meta: dict) -> dict | None:
+    """The file link from a button OR from the text/caption — whichever the filestore bot uses."""
+    return (extract_button_entry(text, reply_markup, meta)
+            or extract_text_link_entry(text, entities, meta))
 
 
 def already_stored(files: list, file_id: str, ep, quality: str, display_name: str = "") -> bool:
@@ -173,3 +209,4 @@ def norm(text: str) -> str:
 def post_key(channel: str, title: str, year, lang: str = "") -> str:
     """lang="" -> no-language/series post, "multi" -> multi-audio post, else per-language post."""
     return f"{norm(channel)}_{norm(title)}_{year or ''}_{norm(lang)}"
+    
