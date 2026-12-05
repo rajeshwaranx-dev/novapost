@@ -23,7 +23,7 @@ def _require(name: str) -> str:
 BOT_TOKEN     = _require("BOT_TOKEN")
 MONGO_URL     = _require("MONGO_URL")
 MONGO_DB_NAME = os.environ.get("MONGO_DB_NAME", "posterbot")
-TMDB_API_KEY  = os.environ.get("TMDB_API_KEY", "")
+TMDB_API_KEY  = os.environ.get("TMDB_API_KEY", "992a90609f7400986165a20903ab9006")
 FILESTORE_BOT = os.environ.get("FILESTORE_BOT", "").lstrip("@")
 ADMIN_IDS: set[int] = {
     int(x) for x in os.environ.get("ADMIN_IDS", "").split(",") if x.strip().isdigit()
