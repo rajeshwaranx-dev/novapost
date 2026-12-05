@@ -41,6 +41,7 @@ DEFAULT_SETTINGS: dict = {
     "link_donate":      "",
     "timezone":         "Asia/Kolkata",
     # auto-store (copy files to the DB channel and build the filestore link)
+    "tmdb_api_key":     "",
     "auto_store":       False,
     "announce_id":      True,
 }
