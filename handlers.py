@@ -240,6 +240,7 @@ async def _sync(bot, post: dict):
 # ══════════════════════════════════════════════════════════════
 async def _process(bot, pub: str, meta: dict, entry: dict) -> None:
     """TMDB lookup, then create / update the posts for this file."""
+    state.stats["processed"] += 1
     s = state.settings
     poster = rating = None
     if s.get("poster_enabled", True) or s.get("rating_enabled", True):
@@ -269,9 +270,15 @@ async def handle_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE
     if not msg:
         return
     channel_id = str(msg.chat.id)
+    state.stats["seen"] += 1
+    state.stats["last_seen"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     pub = pub_for(channel_id)
     if not pub:
+        log.info("⏭ Ignored post %s in %s — not a configured log channel (add it in /bsettings → Channels)",
+                 msg.message_id, channel_id)
         return
+    log.info("📨 Log post %s in %s (file=%s, auto_store=%s)", msg.message_id, channel_id,
+             store.file_info(msg)[0] is not None, bool(state.settings.get("auto_store")))
 
     text = (msg.text or msg.caption or "").strip()
     if text.startswith(store.ANNOUNCE_PREFIX):          # our own "stored" announcement
@@ -281,6 +288,7 @@ async def handle_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE
         text = store.log_text(msg)                      # real file name + caption
     meta = parse_log_message(text)
     if not meta:
+        log.info("⏭ Ignored post %s — couldn't read a title from %r", msg.message_id, text[:60])
         return
 
     entry = _file_entry(msg, text, meta)                # a link/button already there wins
@@ -306,6 +314,7 @@ async def handle_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE
                 await store.announce(context.bot, msg, stored[0])
         return
 
+    log.info("⏳ %r waiting for the filestore bot to add its link (auto-store is off or no file)", meta["title"])
     if len(state.pending) >= 500:                       # keep memory bounded
         state.pending.pop(next(iter(state.pending)))
     state.pending[(channel_id, msg.message_id)] = meta
