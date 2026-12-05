@@ -98,3 +98,21 @@ async def fetch_tmdb(title: str, year: int | None, languages: list) -> tuple[str
         return None, None
     loop = asyncio.get_running_loop()
     return await loop.run_in_executor(None, _fetch_tmdb_sync, title, year, languages)
+
+
+def _check_tmdb_sync() -> tuple[bool | None, str]:
+    """(True/False/None, message). None = no key configured."""
+    if not TMDB_API_KEY:
+        return None, "key not set"
+    try:
+        r = requests.get("https://api.themoviedb.org/3/configuration",
+                         params={"api_key": TMDB_API_KEY}, timeout=8)
+        return r.status_code == 200, ("valid" if r.status_code == 200 else f"HTTP {r.status_code}")
+    except Exception as exc:
+        return False, str(exc)[:60]
+
+
+async def check_tmdb() -> tuple[bool | None, str]:
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(None, _check_tmdb_sync)
+    
