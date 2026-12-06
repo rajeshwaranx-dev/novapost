@@ -57,6 +57,7 @@ async def on_startup(app):
     await db.load_stored()
     pairs = state.settings["pairs"]
     log.info("✅ Bot started. Pairs: %d, Posts: %d", len(pairs), len(state.posts))
+    state.event(f"🚀 started — {len(pairs)} pair(s), auto-store {'on' if state.settings.get('auto_store') else 'off'}")
     await notify_admins(
         app.bot,
         f"✅ <b>Poster Bot Online</b>\n\n🕐 {_now()} UTC\n"
