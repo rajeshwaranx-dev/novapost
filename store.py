@@ -68,6 +68,7 @@ async def entry_for(bot, msg, meta: dict) -> tuple[dict, int, bool]:
     known = state.stored.get(unique_id)
     if known:
         db_msg_id, is_new = known["db_msg_id"], False
+        state.event(f"♻️ already stored → DB id {db_msg_id}")
     else:
         chat = db_channel()
         if not chat:
@@ -86,6 +87,7 @@ async def entry_for(bot, msg, meta: dict) -> tuple[dict, int, bool]:
         except Exception as exc:
             log.warning("DB save failed (file IS stored) id=%s: %s", db_msg_id, exc)
         log.info("📥 Stored %r → DB msg %s", doc["name"], db_msg_id)
+        state.event(f"📥 copied to DB channel → DB id {db_msg_id}")
 
     return entry_from_url(make_link(db_msg_id), "", meta), db_msg_id, is_new
 
