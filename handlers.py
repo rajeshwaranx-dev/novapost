@@ -165,6 +165,7 @@ async def _send_new(bot, post: dict, caption: str):
     post["has_photo"]  = bool(msg.photo)
     state.stats["total"] += 1
     log.info("✅ New post key=%r title=%r", post["key"], post["title"])
+    state.event(f"✅ posted {post['title']!r} ({post.get('lang') or 'no lang'})")
     await _save(post)
 
 
@@ -214,6 +215,7 @@ async def _edit(bot, post: dict, caption: str):
         else:
             raise
     log.info("✏️ Edited post key=%r", post["key"])
+    state.event(f"✏️ updated {post['title']!r} ({len(post['files'])} files)")
     await _save(post)
 
 
@@ -227,6 +229,7 @@ async def _sync(bot, post: dict):
             await _send_new(bot, post, caption)
     except Exception as exc:
         log.error("Post failed key=%r: %s", post["key"], exc)
+        state.event(f"❌ post failed for {post['title']!r}: {str(exc)[:100]}")
         await notify_admins(
             bot,
             f"❌ <b>Post failed</b>\n🎬 {post['title']} ({post.get('year') or 'N/A'})\n"
@@ -276,6 +279,7 @@ async def handle_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE
     if not pub:
         log.info("⏭ Ignored post %s in %s — not a configured log channel (add it in /bsettings → Channels)",
                  msg.message_id, channel_id)
+        state.event(f"⏭ post {msg.message_id} in {channel_id}: NOT a log channel — add the pair in 📂 Channels")
         return
     log.info("📨 Log post %s in %s (file=%s, auto_store=%s)", msg.message_id, channel_id,
              store.file_info(msg)[0] is not None, bool(state.settings.get("auto_store")))
@@ -283,24 +287,32 @@ async def handle_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE
     text = (msg.text or msg.caption or "").strip()
     if text.startswith(store.ANNOUNCE_PREFIX):          # our own "stored" announcement
         return
-    auto = bool(state.settings.get("auto_store")) and store.file_info(msg)[0] is not None
+    has_file = store.file_info(msg)[0] is not None
+    state.event(f"📨 post {msg.message_id}: file={'yes' if has_file else 'NO (not a document/video/audio)'}, "
+                f"auto-store={'on' if state.settings.get('auto_store') else 'OFF'}")
+    auto = bool(state.settings.get("auto_store")) and has_file
     if auto:
         text = store.log_text(msg)                      # real file name + caption
     meta = parse_log_message(text)
     if not meta:
         log.info("⏭ Ignored post %s — couldn't read a title from %r", msg.message_id, text[:60])
+        state.event(f"⏭ post {msg.message_id}: couldn't read a title from {text[:40]!r}")
         return
 
     entry = _file_entry(msg, text, meta)                # a link/button already there wins
+    if entry and auto:
+        state.event("🔗 the message already has a filestore link/button → used as is, NOT copied to the DB channel")
     stored = None
     if not entry and auto:
         if state.paused:
+            state.event("⏸ bot is paused — ignored")
             return
         try:
             entry, db_msg_id, is_new = await store.entry_for(context.bot, msg, meta)
             stored = (db_msg_id, is_new)
         except Exception as exc:
             log.error("Auto-store failed for %r: %s", meta["title"], exc)
+            state.event(f"❌ auto-store failed: {str(exc)[:120]}")
             await notify_admins(
                 context.bot,
                 f"❌ <b>Auto-store failed</b>\n🎬 {meta['title']}\n📥 <code>{channel_id}</code>\n"
@@ -315,6 +327,7 @@ async def handle_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE
         return
 
     log.info("⏳ %r waiting for the filestore bot to add its link (auto-store is off or no file)", meta["title"])
+    state.event(f"⏳ {meta['title']!r}: no link yet — waiting for an edit")
     if len(state.pending) >= 500:                       # keep memory bounded
         state.pending.pop(next(iter(state.pending)))
     state.pending[(channel_id, msg.message_id)] = meta
@@ -340,4 +353,4 @@ async def handle_edited_post(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if not entry:
         return
     await _process(context.bot, pub, meta, entry)
-      
+  
